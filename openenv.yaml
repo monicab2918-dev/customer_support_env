@@ -1,0 +1,88 @@
+name: CustomerSupportChatEnv-v1
+version: "1.0.0"
+description: >
+  A realistic customer support simulation environment where an AI agent
+  handles customer queries across three difficulty levels: FAQ (easy),
+  refund requests (medium), and angry complaints (hard).
+
+author: "OpenEnv Community"
+license: MIT
+
+environment:
+  class: customer_support_env.CustomerSupportEnv
+  module: customer_support_env
+
+api:
+  reset:
+    description: Reset the environment and return the first customer message as an Observation.
+    returns: Observation
+  step:
+    description: Submit an Action and receive updated Observation, Reward, done flag, and info dict.
+    args:
+      action: Action
+    returns: "tuple[Observation, Reward, bool, dict]"
+  state:
+    description: Return a serializable snapshot of the current environment state.
+    returns: dict
+
+observation_space:
+  type: Observation
+  fields:
+    task_id:         { type: str, description: Unique task identifier }
+    customer_message: { type: str, description: Latest message from the customer }
+    conversation_history: { type: "list[Message]", description: Full chat history }
+    sentiment:       { type: str, enum: [positive, neutral, negative, angry] }
+    issue_type:      { type: str, enum: [faq, refund, complaint] }
+    step_count:      { type: int, description: Steps taken this episode }
+
+action_space:
+  type: Action
+  fields:
+    action_type:
+      type: str
+      enum: [respond, escalate, resolve]
+      description: "respond=continue, escalate=senior agent, resolve=issue closed"
+    content:
+      type: str
+      description: The agent's text reply to the customer
+
+reward_space:
+  type: Reward
+  range: [0.0, 1.0]
+  fields:
+    score:    { type: float, description: "Composite reward (0=worst, 1=best)" }
+    feedback: { type: str,   description: Breakdown of dimension scores }
+
+grader:
+  type: deterministic
+  dimensions:
+    - { name: correctness, weight: 0.40, description: Resolution keywords + correct action type }
+    - { name: politeness,  weight: 0.35, description: Empathetic language; penalizes rude phrases }
+    - { name: relevance,   weight: 0.25, description: On-topic for issue and action type }
+  penalties:
+    - { name: step_penalty,   amount: 0.02,       trigger: "Each step beyond half of max_steps" }
+    - { name: length_penalty, amount: "cap 0.10",  trigger: "Response shorter than 20 chars" }
+
+tasks:
+  - { id: easy_faq_001,       difficulty: easy,   issue_type: faq,       max_steps: 4 }
+  - { id: easy_faq_002,       difficulty: easy,   issue_type: faq,       max_steps: 4 }
+  - { id: medium_refund_001,  difficulty: medium, issue_type: refund,    max_steps: 6 }
+  - { id: medium_refund_002,  difficulty: medium, issue_type: refund,    max_steps: 6 }
+  - { id: hard_complaint_001, difficulty: hard,   issue_type: complaint, max_steps: 8 }
+  - { id: hard_complaint_002, difficulty: hard,   issue_type: complaint, max_steps: 8 }
+
+baseline:
+  script: baseline.py
+  default_model: gpt-4o-mini
+  usage:
+    windows_powershell: |
+      $env:OPENAI_API_KEY = "sk-your-key"
+      python baseline.py --verbose
+    mac_linux: |
+      export OPENAI_API_KEY=sk-your-key
+      python baseline.py --verbose
+
+docker:
+  build: docker build -t customer-support-env .
+  run: |
+    docker run --rm -e OPENAI_API_KEY=$OPENAI_API_KEY customer-support-env python baseline.py --verbose
